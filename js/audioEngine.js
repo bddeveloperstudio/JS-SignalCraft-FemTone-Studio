@@ -44,8 +44,7 @@ class SignalCraftAudioEngine {
 
     const moodStyles = {
       calm: {
-        bpm: 72,
-        // A minor / F major / C major / G emotional progression
+        bpm: 70,
         chords: [
           [220.0, 261.63, 329.63],
           [174.61, 220.0, 261.63],
@@ -56,11 +55,11 @@ class SignalCraftAudioEngine {
         padWave: "sine",
         melodyWave: "sine",
         bassWave: "sine",
-        cutoff: 1150,
+        cutoff: 1100,
         masterGain: 0.34
       },
       melodic: {
-        bpm: 88,
+        bpm: 86,
         chords: [
           [220.0, 261.63, 329.63],
           [196.0, 246.94, 293.66],
@@ -71,11 +70,11 @@ class SignalCraftAudioEngine {
         padWave: "triangle",
         melodyWave: "triangle",
         bassWave: "sine",
-        cutoff: 1650,
+        cutoff: 1600,
         masterGain: 0.36
       },
       energetic: {
-        bpm: 116,
+        bpm: 114,
         chords: [
           [130.81, 196.0, 261.63],
           [146.83, 220.0, 293.66],
@@ -84,10 +83,10 @@ class SignalCraftAudioEngine {
         ],
         melody: [523.25, 587.33, 659.25, 523.25, 440.0, 523.25, 587.33, 493.88],
         padWave: "triangle",
-        melodyWave: "square",
-        bassWave: "triangle",
-        cutoff: 2200,
-        masterGain: 0.28
+        melodyWave: "triangle",
+        bassWave: "sine",
+        cutoff: 2050,
+        masterGain: 0.30
       }
     };
 
@@ -103,15 +102,14 @@ class SignalCraftAudioEngine {
     lowpass.type = "lowpass";
     lowpass.frequency.setValueAtTime(cfg.cutoff, 0);
 
-    // Subtle stereo echo/delay for smoother musical blend
     const delay = offlineCtx.createDelay(1.0);
     delay.delayTime.setValueAtTime(Math.min(0.45, melodyStepSec * 0.75), 0);
 
     const feedback = offlineCtx.createGain();
-    feedback.gain.setValueAtTime(0.22, 0);
+    feedback.gain.setValueAtTime(0.24, 0);
 
     const delayMix = offlineCtx.createGain();
-    delayMix.gain.setValueAtTime(0.28, 0);
+    delayMix.gain.setValueAtTime(0.30, 0);
 
     lowpass.connect(masterGain);
     lowpass.connect(delay);
@@ -134,7 +132,6 @@ class SignalCraftAudioEngine {
       const chord = cfg.chords[(barIdx + seedOffset) % cfg.chords.length];
       const bassFreq = chord[0] * 0.5;
 
-      // Bass note
       const bassOsc = offlineCtx.createOscillator();
       const bassEnv = offlineCtx.createGain();
       bassOsc.type = cfg.bassWave;
@@ -148,7 +145,6 @@ class SignalCraftAudioEngine {
       bassOsc.start(t);
       bassOsc.stop(t + noteDur + 0.01);
 
-      // Chord tones
       chord.forEach((freq) => {
         const osc = offlineCtx.createOscillator();
         const env = offlineCtx.createGain();
@@ -169,13 +165,12 @@ class SignalCraftAudioEngine {
       barIdx++;
     }
 
-    // 2. Smooth Melody line
+    // 2. Smooth Melody line with natural rests
     let step = 0;
     for (let t = 0; t < duration - 0.05; t += melodyStepSec) {
       const noteDur = Math.min(melodyStepSec * 0.85, duration - t - 0.01);
       if (noteDur <= 0.03) break;
 
-      // Leave occasional breathing space so it feels like a song rather than non-stop beeps
       const restPattern = (step + seedOffset) % 7 === 6;
       if (!restPattern) {
         const idx = (step + seedOffset) % cfg.melody.length;
@@ -186,8 +181,8 @@ class SignalCraftAudioEngine {
         osc.type = cfg.melodyWave;
         osc.frequency.setValueAtTime(freq, t);
 
-        const peak = mood === "energetic" ? 0.14 : 0.18;
-        const attackEnd = Math.min(t + 0.04, t + noteDur * 0.35);
+        const peak = mood === "energetic" ? 0.14 : 0.17;
+        const attackEnd = Math.min(t + 0.045, t + noteDur * 0.35);
         const releaseStart = Math.max(attackEnd + 0.01, t + noteDur * 0.6);
 
         env.gain.setValueAtTime(0.001, t);
