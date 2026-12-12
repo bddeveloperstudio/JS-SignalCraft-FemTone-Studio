@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JS SignalCraft — SlimVox Side-by-Side Voice Studio</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <span class="brand-tag">JS SignalCraft</span>
+      <h1>SlimVox Side-by-Side Voice Studio</h1>
+      <p>পাশাপাশি দুটি ভয়েস রেখে নিজে এডিট করুন এবং মিলিয়ে দেখুন</p>
+    </div>
+    <button id="openGuideBtn" class="accent-btn">এডিট টিপস আনলক করুন</button>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <div class="compare-bar">
+        <span id="compareStatus" class="muted">Track A ও Track B-এ অডিও দিন—তারপর এডিট করে মিলিয়ে দেখুন।</span>
+        <button id="compareABBtn" class="accent-btn">A → B মিলিয়ে শুনুন</button>
+      </div>
+    </section>
+
+    <div class="side-by-side">
+      <!-- Track A: যে ভয়েসের সাথে মেলাবে -->
+      <section class="card">
+        <span class="badge">Track A • Reference Voice</span>
+        <h2>যে ভয়েস দেখে মেলাবেন</h2>
+        <p class="muted">এই ভয়েসটি শুধু শুনে মেলানোর জন্য—এতে কোনো এডিট বসানো হবে না।</p>
+        <div class="row">
+          <button class="rec-btn" data-track="a">রেকর্ড করুন</button>
+          <input type="file" class="file-input" data-track="a" accept="audio/*" />
+        </div>
+        <audio id="playerA" controls class="player hidden"></audio>
+      </section>
+
+      <!-- Track B: নিজের ভয়েস + নিজের এডিট কন্ট্রোল -->
+      <section class="card">
+        <span class="badge badge-b">Track B • Your Voice (Editable)</span>
+        <h2>আপনার ভয়েস ও এডিট অপশন</h2>
+        <div class="row">
+          <button class="rec-btn" data-track="b">রেকর্ড করুন</button>
+          <input type="file" class="file-input" data-track="b" accept="audio/*" />
+        </div>
+
+        <div class="sliders">
+          <label>
+            Pitch (কণ্ঠ চিকন/মোটা): <strong id="pitchVal">+6 semitones</strong>
+            <input type="range" id="pitchSlider" min="-6" max="12" value="6" />
+          </label>
+          <label>
+            Brightness / Thin EQ: <strong id="brightVal">+4 dB</strong>
+            <input type="range" id="brightSlider" min="-4" max="10" value="4" />
+          </label>
+          <label>
+            Speed / Tempo: <strong id="tempoVal">1.00x</strong>
+            <input type="range" id="tempoSlider" min="0.8" max="1.25" step="0.05" value="1" />
+          </label>
+        </div>
+
+        <div class="row">
+          <button id="applyEditBtn" class="accent-btn">এডিট প্রয়োগ করুন</button>
+          <button id="downloadBtn" disabled>Track B WAV ডাউনলোড</button>
+        </div>
+
+        <audio id="playerB" controls class="player hidden"></audio>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <span>© 2026 <strong>JS SignalCraft</strong> — SlimVox Studio</span>
+    <nav class="footer-links">
+      <a id="privacyLink" href="#privacy">Privacy Policy</a>
+      <span>•</span>
+      <a id="termsLink" href="#terms">Terms & Conditions</a>
+    </nav>
+  </footer>
+
+  <!-- ৩-অ্যাড টিপস মডাল -->
+  <div id="guideModal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <span class="brand-tag">JS SignalCraft Pro Tips</span>
+          <h2>পাশাপাশি ভয়েস মেলানোর টিপস</h2>
+        </div>
+        <button id="closeGuideBtn" class="close-btn">&times;</button>
+      </div>
+      <div id="adGateBox" class="ad-gate">
+        <p>ভয়েস মেলানোর কার্যকর টিপস দেখতে <strong>৩টি অ্যাড</strong> দেখুন।</p>
+        <div>অ্যাড দেখা হয়েছে: <strong id="adCount">0</strong> / 3</div>
+        <div id="adScreen" class="ad-screen hidden">
+          <p>JS SignalCraft স্পন্সর অ্যাড চলছে...</p>
+          <span id="adTimer">5s</span>
+        </div>
+        <button id="watchAdBtn" class="accent-btn">অ্যাড দেখুন (1/3)</button>
+      </div>
+      <div id="unlockedTips" class="guide-body hidden">
+        <ul>
+          <li>আগে Track A শুনে গলার পিচ ও বলার গতি (Speed) খেয়াল করুন, তারপর Track B-এর স্লাইডার ধীরে ধীরে বদলান।</li>
+          <li>একবারে অনেক বেশি বদল না করে অল্প অল্প করে **এডিট প্রয়োগ করুন** চেপে **A → B মিলিয়ে শুনুন** বাটনে চাপুন।</li>
+          <li>কথা বলার ছন্দ মেলাতে Track A-এর মতো করেই ছোট ছোট বাক্য রেকর্ড করলে মিলিয়ে দেখা সহজ হয়।</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legal মডাল -->
+  <div id="legalModal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <span class="brand-tag">JS SignalCraft Legal</span>
+          <h2 id="legalTitle">Privacy Policy</h2>
+        </div>
+        <button id="closeLegalBtn" class="close-btn">&times;</button>
+      </div>
+      <div id="legalBody" class="guide-body"></div>
+    </div>
+  </div>
+
+  <script src="js/siteConfig.js"></script>
+  <script src="js/voiceShifter.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
