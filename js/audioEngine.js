@@ -31,10 +31,10 @@ class SignalCraftAudioEngine {
     return await offlineCtx.startRendering();
   }
 
-  async createCompanyMusic(lyrics = "", mood = "calm", durationSec = 10) {
+  async createCompanyMusic(lyrics = "", mood = "calm", durationSec = 120) {
     const clean = lyrics.trim();
     const wordCount = clean ? clean.split(/\s+/).length : 4;
-    const duration = Math.min(25, Math.max(4, durationSec));
+    const duration = Math.min(900, Math.max(4, durationSec));
     const sampleRate = 44100;
     const totalSamples = Math.floor(sampleRate * duration);
 
