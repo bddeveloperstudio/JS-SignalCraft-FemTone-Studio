@@ -1,8 +1,10 @@
 class SignalCraftAudioEngine {
   async editVoicePitch(sourceBuffer, semitones = 6, brightnessDb = 4, speed = 1.0) {
+    if (!sourceBuffer) throw new Error("No source audio buffer available.");
+
     const pitchRatio = Math.pow(2, semitones / 12);
-    const effectiveRate = pitchRatio * speed;
-    const outputLength = Math.max(1, Math.floor(sourceBuffer.length / effectiveRate));
+    const effectiveRate = Math.max(0.25, pitchRatio * speed);
+    const outputLength = Math.max(1, Math.ceil(sourceBuffer.length / effectiveRate));
 
     const offlineCtx = new OfflineAudioContext(
       sourceBuffer.numberOfChannels,
@@ -32,52 +34,79 @@ class SignalCraftAudioEngine {
   }
 
   async createCompanyMusic(lyrics = "", mood = "calm", durationSec = 120) {
-    const clean = lyrics.trim();
-    const wordCount = clean ? clean.split(/\s+/).length : 4;
-    const duration = Math.min(900, Math.max(4, durationSec));
+    const clean = String(lyrics || "").trim();
+    const wordCount = clean ? clean.split(/\s+/).length : 7;
+    const duration = Math.min(900, Math.max(4, Number(durationSec) || 120));
     const sampleRate = 44100;
     const totalSamples = Math.floor(sampleRate * duration);
 
     const offlineCtx = new OfflineAudioContext(2, totalSamples, sampleRate);
 
     const moodStyles = {
-      calm: { bpm: 84, notes: [261.63, 293.66, 329.63, 392.0, 440.0], wave: "sine", cutoff: 1200 },
-      melodic: { bpm: 98, notes: [293.66, 349.23, 392.0, 440.0, 523.25], wave: "triangle", cutoff: 1700 },
-      energetic: { bpm: 122, notes: [261.63, 329.63, 392.0, 523.25, 587.33], wave: "sawtooth", cutoff: 2300 }
+      calm: {
+        bpm: 84,
+        notes: [261.63, 293.66, 329.63, 392.0, 440.0, 523.25],
+        wave: "sine",
+        cutoff: 1300,
+        gain: 0.28
+      },
+      melodic: {
+        bpm: 98,
+        notes: [293.66, 349.23, 392.0, 440.0, 523.25, 587.33],
+        wave: "triangle",
+        cutoff: 1850,
+        gain: 0.30
+      },
+      energetic: {
+        bpm: 122,
+        notes: [261.63, 329.63, 392.0, 523.25, 587.33, 659.25],
+        wave: "sawtooth",
+        cutoff: 2400,
+        gain: 0.24
+      }
     };
 
     const cfg = moodStyles[mood] || moodStyles.calm;
     const stepSec = (60 / cfg.bpm) / 2;
 
     const masterGain = offlineCtx.createGain();
-    masterGain.gain.value = 0.25;
+    masterGain.gain.setValueAtTime(cfg.gain, 0);
 
     const lowpass = offlineCtx.createBiquadFilter();
     lowpass.type = "lowpass";
-    lowpass.frequency.value = cfg.cutoff;
+    lowpass.frequency.setValueAtTime(cfg.cutoff, 0);
 
     lowpass.connect(masterGain);
     masterGain.connect(offlineCtx.destination);
 
     let step = 0;
-    for (let t = 0; t < duration - 0.08; t += stepSec) {
-      const charCode = clean ? clean.charCodeAt((step + wordCount) % clean.length) : step;
-      const freq = cfg.notes[(step + charCode) % cfg.notes.length];
+    for (let t = 0; t + 0.05 < duration; t += stepSec) {
+      const noteDuration = Math.min(stepSec * 0.92, duration - t - 0.01);
+      if (noteDuration <= 0.02) break;
+
+      const seedChar = clean.length > 0 ? clean.charCodeAt((step * 3 + wordCount) % clean.length) : (step * 17 + 11);
+      const freq = cfg.notes[Math.abs(step + seedChar) % cfg.notes.length];
 
       const osc = offlineCtx.createOscillator();
       const env = offlineCtx.createGain();
+
       osc.type = cfg.wave;
       osc.frequency.setValueAtTime(freq, t);
 
-      env.gain.setValueAtTime(0.0001, t);
-      env.gain.exponentialRampToValueAtTime(0.35, t + 0.025);
-      env.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(stepSec * 0.9, 0.42));
+      const attackEnd = Math.min(t + 0.025, t + noteDuration * 0.4);
+      const releaseStart = Math.max(attackEnd + 0.005, t + noteDuration * 0.65);
+      const endTime = t + noteDuration;
+
+      env.gain.setValueAtTime(0.001, t);
+      env.gain.exponentialRampToValueAtTime(0.38, attackEnd);
+      env.gain.setValueAtTime(0.28, releaseStart);
+      env.gain.exponentialRampToValueAtTime(0.001, endTime);
 
       osc.connect(env);
       env.connect(lowpass);
 
       osc.start(t);
-      osc.stop(t + stepSec);
+      osc.stop(endTime + 0.005);
       step++;
     }
 
@@ -85,7 +114,11 @@ class SignalCraftAudioEngine {
   }
 
   async attachCompanyMusic(voiceBuffer, musicBuffer, voiceVol = 1.0, musicVol = 0.45) {
-    const sampleRate = voiceBuffer ? voiceBuffer.sampleRate : 44100;
+    if (!voiceBuffer && !musicBuffer) {
+      throw new Error("No voice or music buffer available to mix.");
+    }
+
+    const sampleRate = voiceBuffer ? voiceBuffer.sampleRate : (musicBuffer ? musicBuffer.sampleRate : 44100);
     const channels = Math.max(
       voiceBuffer ? voiceBuffer.numberOfChannels : 2,
       musicBuffer ? musicBuffer.numberOfChannels : 2,
@@ -103,7 +136,7 @@ class SignalCraftAudioEngine {
       const vSrc = offlineCtx.createBufferSource();
       vSrc.buffer = voiceBuffer;
       const vGain = offlineCtx.createGain();
-      vGain.gain.value = voiceVol;
+      vGain.gain.setValueAtTime(Number(voiceVol), 0);
       vSrc.connect(vGain);
       vGain.connect(offlineCtx.destination);
       vSrc.start(0);
@@ -113,7 +146,7 @@ class SignalCraftAudioEngine {
       const mSrc = offlineCtx.createBufferSource();
       mSrc.buffer = musicBuffer;
       const mGain = offlineCtx.createGain();
-      mGain.gain.value = musicVol;
+      mGain.gain.setValueAtTime(Number(musicVol), 0);
       mSrc.connect(mGain);
       mGain.connect(offlineCtx.destination);
       mSrc.start(0);
