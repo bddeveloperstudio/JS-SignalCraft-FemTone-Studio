@@ -11,6 +11,7 @@ let finalWavBlob = null;
 let voicePlayerUrl = null;
 let musicPlayerUrl = null;
 let finalPlayerUrl = null;
+let sourceVideoUrl = null;
 
 const pitchSlider = document.getElementById("pitchSlider");
 const toneSlider = document.getElementById("toneSlider");
@@ -19,11 +20,18 @@ const musicDurSlider = document.getElementById("musicDurSlider");
 const voiceVolSlider = document.getElementById("voiceVolSlider");
 const musicVolSlider = document.getElementById("musicVolSlider");
 
+const sourceVideoPreview = document.getElementById("sourceVideoPreview");
 const voicePlayer = document.getElementById("voicePlayer");
 const musicPlayer = document.getElementById("musicPlayer");
 const finalPlayer = document.getElementById("finalPlayer");
 const downloadBtn = document.getElementById("downloadBtn");
 const statusText = document.getElementById("statusText");
+
+async function ensureAudioContextReady() {
+  if (audioCtx.state === "suspended") {
+    await audioCtx.resume();
+  }
+}
 
 function updateLabels() {
   const p = Number(pitchSlider.value);
@@ -51,17 +59,41 @@ function setAudioUrl(playerEl, prevUrl, blobOrFile, setter) {
 document.getElementById("uploadInput").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
-  const arrBuf = await file.arrayBuffer();
-  rawVoiceBuffer = await audioCtx.decodeAudioData(arrBuf);
-  editedVoiceBuffer = rawVoiceBuffer;
-  setAudioUrl(voicePlayer, voicePlayerUrl, file, (u) => (voicePlayerUrl = u));
-  statusText.textContent = `Loaded file: ${file.name}`;
+
+  try {
+    await ensureAudioContextReady();
+    statusText.textContent = `Decoding media: ${file.name}...`;
+
+    const arrBuf = await file.arrayBuffer();
+    rawVoiceBuffer = await audioCtx.decodeAudioData(arrBuf);
+    editedVoiceBuffer = rawVoiceBuffer;
+
+    if (file.type.startsWith("video/")) {
+      if (sourceVideoUrl) URL.revokeObjectURL(sourceVideoUrl);
+      sourceVideoUrl = URL.createObjectURL(file);
+      sourceVideoPreview.src = sourceVideoUrl;
+      sourceVideoPreview.classList.remove("hidden");
+      voicePlayer.classList.add("hidden");
+      statusText.textContent = `Video loaded (${file.name}). Audio track extracted for editing.`;
+    } else {
+      sourceVideoPreview.classList.add("hidden");
+      if (sourceVideoUrl) {
+        URL.revokeObjectURL(sourceVideoUrl);
+        sourceVideoUrl = null;
+      }
+      setAudioUrl(voicePlayer, voicePlayerUrl, file, (u) => (voicePlayerUrl = u));
+      statusText.textContent = `Audio loaded: ${file.name}`;
+    }
+  } catch (err) {
+    statusText.textContent = "Could not decode audio from this file. Try another audio or video file.";
+  }
 });
 
 const recordBtn = document.getElementById("recordBtn");
 recordBtn.addEventListener("click", async () => {
   if (!mediaRecorder || mediaRecorder.state === "inactive") {
     try {
+      await ensureAudioContextReady();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       recChunks = [];
       mediaRecorder = new MediaRecorder(stream);
@@ -73,6 +105,13 @@ recordBtn.addEventListener("click", async () => {
         const arrBuf = await blob.arrayBuffer();
         rawVoiceBuffer = await audioCtx.decodeAudioData(arrBuf);
         editedVoiceBuffer = rawVoiceBuffer;
+
+        sourceVideoPreview.classList.add("hidden");
+        if (sourceVideoUrl) {
+          URL.revokeObjectURL(sourceVideoUrl);
+          sourceVideoUrl = null;
+        }
+
         setAudioUrl(voicePlayer, voicePlayerUrl, blob, (u) => (voicePlayerUrl = u));
         stream.getTracks().forEach((tr) => tr.stop());
         statusText.textContent = "Recording complete. Adjust pitch and tone below.";
@@ -91,50 +130,67 @@ recordBtn.addEventListener("click", async () => {
 
 document.getElementById("applyPitchBtn").addEventListener("click", async () => {
   if (!rawVoiceBuffer) {
-    statusText.textContent = "Record or upload an audio file first.";
+    statusText.textContent = "Record or upload an audio / video file first.";
     return;
   }
-  statusText.textContent = "Editing vocal pitch and tone...";
-  editedVoiceBuffer = await engine.editVoicePitch(
-    rawVoiceBuffer,
-    Number(pitchSlider.value),
-    Number(toneSlider.value),
-    Number(speedSlider.value)
-  );
-  const wav = engine.toWavBlob(editedVoiceBuffer);
-  setAudioUrl(voicePlayer, voicePlayerUrl, wav, (u) => (voicePlayerUrl = u));
-  statusText.textContent = "Vocal edit applied. Now generate and attach JS SignalCraft music.";
+  try {
+    await ensureAudioContextReady();
+    statusText.textContent = "Editing vocal pitch and tone...";
+    editedVoiceBuffer = await engine.editVoicePitch(
+      rawVoiceBuffer,
+      Number(pitchSlider.value),
+      Number(toneSlider.value),
+      Number(speedSlider.value)
+    );
+    const wav = engine.toWavBlob(editedVoiceBuffer);
+    setAudioUrl(voicePlayer, voicePlayerUrl, wav, (u) => (voicePlayerUrl = u));
+    statusText.textContent = "Vocal edit applied. Now generate and attach JS SignalCraft music.";
+  } catch (err) {
+    statusText.textContent = "Could not edit vocal audio. Try again.";
+  }
 });
 
 document.getElementById("genMusicBtn").addEventListener("click", async () => {
-  const lyrics = document.getElementById("lyricsBox").value;
-  const mood = document.getElementById("musicMood").value;
-  const dur = Number(musicDurSlider.value);
+  try {
+    await ensureAudioContextReady();
+    const lyrics = document.getElementById("lyricsBox").value;
+    const mood = document.getElementById("musicMood").value;
+    const dur = Number(musicDurSlider.value);
 
-  statusText.textContent = "Generating JS SignalCraft music from lyrics...";
-  companyMusicBuffer = await engine.createCompanyMusic(lyrics, mood, dur);
-  const wav = engine.toWavBlob(companyMusicBuffer);
-  setAudioUrl(musicPlayer, musicPlayerUrl, wav, (u) => (musicPlayerUrl = u));
-  statusText.textContent = "Music generated. Attach it with your vocal track.";
+    statusText.textContent = `Generating ${dur}s ${mood} music...`;
+    companyMusicBuffer = await engine.createCompanyMusic(lyrics, mood, dur);
+    const wav = engine.toWavBlob(companyMusicBuffer);
+    setAudioUrl(musicPlayer, musicPlayerUrl, wav, (u) => (musicPlayerUrl = u));
+    statusText.textContent = "Music ready. Play preview or click Attach Music.";
+  } catch (err) {
+    statusText.textContent = "Music generation failed. Try a shorter duration or check browser memory.";
+  }
 });
 
 document.getElementById("attachMusicBtn").addEventListener("click", async () => {
-  const voiceToUse = editedVoiceBuffer || rawVoiceBuffer;
-  if (!voiceToUse && !companyMusicBuffer) {
-    statusText.textContent = "Provide a vocal recording/file or generate music first.";
-    return;
+  try {
+    await ensureAudioContextReady();
+    const voiceToUse = editedVoiceBuffer || rawVoiceBuffer;
+
+    if (!voiceToUse && !companyMusicBuffer) {
+      statusText.textContent = "Provide a recording/file first, or click Generate Music.";
+      return;
+    }
+
+    statusText.textContent = "Mixing track and exporting WAV...";
+    const mixedBuf = await engine.attachCompanyMusic(
+      voiceToUse,
+      companyMusicBuffer,
+      Number(voiceVolSlider.value),
+      Number(musicVolSlider.value)
+    );
+    finalWavBlob = engine.toWavBlob(mixedBuf);
+    setAudioUrl(finalPlayer, finalPlayerUrl, finalWavBlob, (u) => (finalPlayerUrl = u));
+    downloadBtn.disabled = false;
+    statusText.textContent = "Final WAV ready. Listen in player or click Download WAV.";
+  } catch (err) {
+    statusText.textContent = "Mixing failed. Please try again.";
   }
-  statusText.textContent = "Mixing vocal and JS SignalCraft music...";
-  const mixedBuf = await engine.attachCompanyMusic(
-    voiceToUse,
-    companyMusicBuffer,
-    Number(voiceVolSlider.value),
-    Number(musicVolSlider.value)
-  );
-  finalWavBlob = engine.toWavBlob(mixedBuf);
-  setAudioUrl(finalPlayer, finalPlayerUrl, finalWavBlob, (u) => (finalPlayerUrl = u));
-  downloadBtn.disabled = false;
-  statusText.textContent = "Final track ready. Preview or download WAV.";
 });
 
 downloadBtn.addEventListener("click", () => {
@@ -160,11 +216,11 @@ function openLegal(type) {
     legalTitle.textContent = "Privacy Policy";
     legalBody.innerHTML = `
       <p><strong>Effective Date:</strong> December ${yr} | <strong>Company:</strong> ${company} | <strong>Owner:</strong> ${owner}</p>
-      <p><strong>${company}</strong> respects your privacy. All voice recording, file uploads, pitch/tone editing, lyric-based music generation, and WAV mixing run locally in your browser.</p>
+      <p><strong>${company}</strong> respects your privacy. All voice recording, file uploads, pitch/tone editing, lyric-based music generation, and audio mixing run locally in your browser.</p>
       <ul>
-        <li><strong>Local Audio Processing:</strong> Your recorded or uploaded audio files are processed client-side and are not uploaded or stored on our servers.</li>
+        <li><strong>Local Audio Processing:</strong> Your recorded or uploaded audio/video files are processed client-side and are not uploaded or stored on our servers.</li>
         <li><strong>Microphone Access:</strong> Microphone access is requested only when you initiate recording.</li>
-        <li><strong>Cookies & Ads:</strong> Any enabled advertising or analytics partners may use cookies under their own privacy policies.</li>
+        <li><strong>Cookies &amp; Ads:</strong> Any enabled advertising or analytics partners may use cookies under their own privacy policies.</li>
       </ul>
     `;
   } else {
@@ -174,8 +230,8 @@ function openLegal(type) {
       <p>By using this tool from <strong>${company}</strong> (owned and operated by <strong>${owner}</strong>), you agree to the following terms:</p>
       <ul>
         <li><strong>Permitted Use:</strong> This studio is provided for personal, creative, and musical experimentation.</li>
-        <li><strong>User Responsibility:</strong> You are solely responsible for the lawful, copyright-safe, and ethical use of any lyrics, audio files, or exported WAV files.</li>
-        <li><strong>Prohibited Misuse:</strong> Impersonation, fraud, harassment, or unlawful use of modified audio is strictly prohibited.</li>
+        <li><strong>User Responsibility:</strong> You are solely responsible for the lawful, copyright-safe, and ethical use of any lyrics, media files, or exported WAV files.</li>
+        <li><strong>No Harmful Misuse:</strong> Impersonation, fraud, harassment, or unlawful use of modified audio is strictly prohibited.</li>
       </ul>
     `;
   }
