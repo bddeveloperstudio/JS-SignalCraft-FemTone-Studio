@@ -29,17 +29,18 @@
         <p class="owner">Owner: <strong>Zakir</strong></p>
       </div>
     </div>
-    <p id="statusText" class="status">Write song lyrics, record your voice, or upload a recorded audio file.</p>
+    <p id="statusText" class="status">Write song lyrics, record voice, or upload an audio / video file.</p>
   </header>
 
   <main class="container">
     <section class="card">
-      <h2>1. Song Lyrics &amp; Voice Recording / Upload</h2>
+      <h2>1. Song Lyrics &amp; Voice / Video Upload</h2>
       <textarea id="lyricsBox" rows="3" placeholder="Write your song lines or lyrics here..."></textarea>
       <div class="row">
         <button id="recordBtn" class="btn-primary">Record Voice</button>
-        <input type="file" id="uploadInput" accept="audio/*" />
+        <input type="file" id="uploadInput" accept="audio/*,video/*" />
       </div>
+      <video id="sourceVideoPreview" controls class="player hidden"></video>
       <audio id="voicePlayer" controls class="player hidden"></audio>
     </section>
 
@@ -82,7 +83,7 @@
 
       <div class="sliders">
         <label>
-          Vocal Volume: <strong id="voiceVolVal">100%</strong>
+          Vocal / Video Audio Volume: <strong id="voiceVolVal">100%</strong>
           <input type="range" id="voiceVolSlider" min="0" max="1.5" step="0.05" value="1" />
         </label>
         <label>
