@@ -62,11 +62,12 @@
       </div>
       <div class="row">
         <button id="applyPitchBtn" class="btn-primary">Apply Vocal Edit</button>
+        <button id="downloadVoiceBtn" class="btn-download">Download Edited Voice WAV</button>
       </div>
     </section>
 
     <section class="card">
-      <h2>3. JS SignalCraft Music &amp; WAV Export</h2>
+      <h2>3. JS SignalCraft Music &amp; Final Song Export</h2>
       <div class="row">
         <select id="musicMood">
           <option value="calm">Calm Music</option>
@@ -94,9 +95,12 @@
 
       <div class="row">
         <button id="attachMusicBtn" class="btn-primary">Attach Music</button>
-        <button id="downloadBtn" disabled>Download WAV</button>
       </div>
       <audio id="finalPlayer" controls class="player hidden"></audio>
+
+      <div class="row final-download-row">
+        <button id="downloadBtn" class="btn-download">Download Final Song WAV</button>
+      </div>
     </section>
   </main>
 
