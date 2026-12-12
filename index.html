@@ -9,15 +9,19 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <svg class="logo" viewBox="0 0 64 64" width="46" height="46" aria-label="JS SignalCraft Logo">
+      <!-- JS SignalCraft Logo -->
+      <svg class="logo" viewBox="0 0 64 64" width="48" height="48" aria-label="JS SignalCraft Logo">
         <defs>
-          <linearGradient id="scGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id="scLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stop-color="#00f5a0" />
-            <stop offset="100%" stop-color="#00d9f5" />
+            <stop offset="55%" stop-color="#00d9f5" />
+            <stop offset="100%" stop-color="#a855f7" />
           </linearGradient>
         </defs>
-        <rect x="3" y="3" width="58" height="58" rx="16" fill="#0b1324" stroke="url(#scGrad)" stroke-width="2.5" />
-        <path d="M15 35 L22 21 L29 43 L36 19 L43 39 L49 27" fill="none" stroke="url(#scGrad)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="3" y="3" width="58" height="58" rx="16" fill="#091020" stroke="url(#scLogoGrad)" stroke-width="2.5" />
+        <circle cx="20" cy="32" r="4" fill="#00f5a0" />
+        <path d="M24 32 C28 16, 32 48, 36 32 C40 18, 44 46, 48 32" fill="none" stroke="url(#scLogoGrad)" stroke-width="3.2" stroke-linecap="round" />
+        <circle cx="51" cy="32" r="2.8" fill="#00d9f5" />
       </svg>
       <div>
         <span class="company-badge">JS SignalCraft</span>
@@ -69,8 +73,8 @@
           <option value="energetic">Energetic Music</option>
         </select>
         <label class="inline-field">
-          Music Duration: <strong id="musicDurVal">10s</strong>
-          <input type="range" id="musicDurSlider" min="4" max="25" value="10" />
+          Music Duration (up to 15 min / 900s): <strong id="musicDurVal">120s</strong>
+          <input type="range" id="musicDurSlider" min="5" max="900" step="5" value="120" />
         </label>
         <button id="genMusicBtn" class="btn-accent">Generate Music</button>
       </div>
