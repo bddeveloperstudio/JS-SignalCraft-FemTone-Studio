@@ -44,69 +44,163 @@ class SignalCraftAudioEngine {
 
     const moodStyles = {
       calm: {
-        bpm: 84,
-        notes: [261.63, 293.66, 329.63, 392.0, 440.0, 523.25],
-        wave: "sine",
-        cutoff: 1300,
-        gain: 0.28
+        bpm: 72,
+        // A minor / F major / C major / G emotional progression
+        chords: [
+          [220.0, 261.63, 329.63],
+          [174.61, 220.0, 261.63],
+          [130.81, 164.81, 196.0],
+          [196.0, 246.94, 293.66]
+        ],
+        melody: [440.0, 392.0, 329.63, 293.66, 329.63, 261.63, 293.66, 220.0],
+        padWave: "sine",
+        melodyWave: "sine",
+        bassWave: "sine",
+        cutoff: 1150,
+        masterGain: 0.34
       },
       melodic: {
-        bpm: 98,
-        notes: [293.66, 349.23, 392.0, 440.0, 523.25, 587.33],
-        wave: "triangle",
-        cutoff: 1850,
-        gain: 0.30
+        bpm: 88,
+        chords: [
+          [220.0, 261.63, 329.63],
+          [196.0, 246.94, 293.66],
+          [174.61, 220.0, 261.63],
+          [164.81, 196.0, 246.94]
+        ],
+        melody: [440.0, 493.88, 523.25, 392.0, 440.0, 329.63, 349.23, 293.66],
+        padWave: "triangle",
+        melodyWave: "triangle",
+        bassWave: "sine",
+        cutoff: 1650,
+        masterGain: 0.36
       },
       energetic: {
-        bpm: 122,
-        notes: [261.63, 329.63, 392.0, 523.25, 587.33, 659.25],
-        wave: "sawtooth",
-        cutoff: 2400,
-        gain: 0.24
+        bpm: 116,
+        chords: [
+          [130.81, 196.0, 261.63],
+          [146.83, 220.0, 293.66],
+          [164.81, 246.94, 329.63],
+          [196.0, 293.66, 392.0]
+        ],
+        melody: [523.25, 587.33, 659.25, 523.25, 440.0, 523.25, 587.33, 493.88],
+        padWave: "triangle",
+        melodyWave: "square",
+        bassWave: "triangle",
+        cutoff: 2200,
+        masterGain: 0.28
       }
     };
 
     const cfg = moodStyles[mood] || moodStyles.calm;
-    const stepSec = (60 / cfg.bpm) / 2;
+    const beatSec = 60 / cfg.bpm;
+    const barSec = beatSec * 4;
+    const melodyStepSec = beatSec / 2;
 
     const masterGain = offlineCtx.createGain();
-    masterGain.gain.setValueAtTime(cfg.gain, 0);
+    masterGain.gain.setValueAtTime(cfg.masterGain, 0);
 
     const lowpass = offlineCtx.createBiquadFilter();
     lowpass.type = "lowpass";
     lowpass.frequency.setValueAtTime(cfg.cutoff, 0);
 
+    // Subtle stereo echo/delay for smoother musical blend
+    const delay = offlineCtx.createDelay(1.0);
+    delay.delayTime.setValueAtTime(Math.min(0.45, melodyStepSec * 0.75), 0);
+
+    const feedback = offlineCtx.createGain();
+    feedback.gain.setValueAtTime(0.22, 0);
+
+    const delayMix = offlineCtx.createGain();
+    delayMix.gain.setValueAtTime(0.28, 0);
+
     lowpass.connect(masterGain);
+    lowpass.connect(delay);
+    delay.connect(feedback);
+    feedback.connect(delay);
+    delay.connect(delayMix);
+    delayMix.connect(masterGain);
     masterGain.connect(offlineCtx.destination);
 
+    const seedOffset = clean.length > 0
+      ? clean.charCodeAt(wordCount % clean.length)
+      : 3;
+
+    // 1. Soft Chord Pad + Sub Bass per bar
+    let barIdx = 0;
+    for (let t = 0; t < duration - 0.05; t += barSec) {
+      const noteDur = Math.min(barSec * 0.96, duration - t - 0.01);
+      if (noteDur <= 0.05) break;
+
+      const chord = cfg.chords[(barIdx + seedOffset) % cfg.chords.length];
+      const bassFreq = chord[0] * 0.5;
+
+      // Bass note
+      const bassOsc = offlineCtx.createOscillator();
+      const bassEnv = offlineCtx.createGain();
+      bassOsc.type = cfg.bassWave;
+      bassOsc.frequency.setValueAtTime(bassFreq, t);
+      bassEnv.gain.setValueAtTime(0.001, t);
+      bassEnv.gain.linearRampToValueAtTime(0.28, t + Math.min(0.18, noteDur * 0.2));
+      bassEnv.gain.setValueAtTime(0.22, t + noteDur * 0.7);
+      bassEnv.gain.exponentialRampToValueAtTime(0.001, t + noteDur);
+      bassOsc.connect(bassEnv);
+      bassEnv.connect(lowpass);
+      bassOsc.start(t);
+      bassOsc.stop(t + noteDur + 0.01);
+
+      // Chord tones
+      chord.forEach((freq) => {
+        const osc = offlineCtx.createOscillator();
+        const env = offlineCtx.createGain();
+        osc.type = cfg.padWave;
+        osc.frequency.setValueAtTime(freq, t);
+
+        env.gain.setValueAtTime(0.001, t);
+        env.gain.linearRampToValueAtTime(0.11, t + Math.min(0.25, noteDur * 0.25));
+        env.gain.setValueAtTime(0.09, t + noteDur * 0.72);
+        env.gain.exponentialRampToValueAtTime(0.001, t + noteDur);
+
+        osc.connect(env);
+        env.connect(lowpass);
+        osc.start(t);
+        osc.stop(t + noteDur + 0.01);
+      });
+
+      barIdx++;
+    }
+
+    // 2. Smooth Melody line
     let step = 0;
-    for (let t = 0; t + 0.05 < duration; t += stepSec) {
-      const noteDuration = Math.min(stepSec * 0.92, duration - t - 0.01);
-      if (noteDuration <= 0.02) break;
+    for (let t = 0; t < duration - 0.05; t += melodyStepSec) {
+      const noteDur = Math.min(melodyStepSec * 0.85, duration - t - 0.01);
+      if (noteDur <= 0.03) break;
 
-      const seedChar = clean.length > 0 ? clean.charCodeAt((step * 3 + wordCount) % clean.length) : (step * 17 + 11);
-      const freq = cfg.notes[Math.abs(step + seedChar) % cfg.notes.length];
+      // Leave occasional breathing space so it feels like a song rather than non-stop beeps
+      const restPattern = (step + seedOffset) % 7 === 6;
+      if (!restPattern) {
+        const idx = (step + seedOffset) % cfg.melody.length;
+        const freq = cfg.melody[idx];
 
-      const osc = offlineCtx.createOscillator();
-      const env = offlineCtx.createGain();
+        const osc = offlineCtx.createOscillator();
+        const env = offlineCtx.createGain();
+        osc.type = cfg.melodyWave;
+        osc.frequency.setValueAtTime(freq, t);
 
-      osc.type = cfg.wave;
-      osc.frequency.setValueAtTime(freq, t);
+        const peak = mood === "energetic" ? 0.14 : 0.18;
+        const attackEnd = Math.min(t + 0.04, t + noteDur * 0.35);
+        const releaseStart = Math.max(attackEnd + 0.01, t + noteDur * 0.6);
 
-      const attackEnd = Math.min(t + 0.025, t + noteDuration * 0.4);
-      const releaseStart = Math.max(attackEnd + 0.005, t + noteDuration * 0.65);
-      const endTime = t + noteDuration;
+        env.gain.setValueAtTime(0.001, t);
+        env.gain.linearRampToValueAtTime(peak, attackEnd);
+        env.gain.setValueAtTime(peak * 0.75, releaseStart);
+        env.gain.exponentialRampToValueAtTime(0.001, t + noteDur);
 
-      env.gain.setValueAtTime(0.001, t);
-      env.gain.exponentialRampToValueAtTime(0.38, attackEnd);
-      env.gain.setValueAtTime(0.28, releaseStart);
-      env.gain.exponentialRampToValueAtTime(0.001, endTime);
+        osc.connect(env);
+        env.connect(lowpass);
+        osc.start(t);
+        osc.stop(t + noteDur + 0.01);
+      }
 
-      osc.connect(env);
-      env.connect(lowpass);
-
-      osc.start(t);
-      osc.stop(endTime + 0.005);
       step++;
     }
 
