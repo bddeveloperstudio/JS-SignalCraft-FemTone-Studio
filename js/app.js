@@ -24,6 +24,7 @@ const sourceVideoPreview = document.getElementById("sourceVideoPreview");
 const voicePlayer = document.getElementById("voicePlayer");
 const musicPlayer = document.getElementById("musicPlayer");
 const finalPlayer = document.getElementById("finalPlayer");
+const downloadVoiceBtn = document.getElementById("downloadVoiceBtn");
 const downloadBtn = document.getElementById("downloadBtn");
 const statusText = document.getElementById("statusText");
 
@@ -56,6 +57,15 @@ function setAudioUrl(playerEl, prevUrl, blobOrFile, setter) {
   playerEl.classList.remove("hidden");
 }
 
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 document.getElementById("uploadInput").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -67,6 +77,7 @@ document.getElementById("uploadInput").addEventListener("change", async (e) => {
     const arrBuf = await file.arrayBuffer();
     rawVoiceBuffer = await audioCtx.decodeAudioData(arrBuf);
     editedVoiceBuffer = rawVoiceBuffer;
+    finalWavBlob = null;
 
     if (file.type.startsWith("video/")) {
       if (sourceVideoUrl) URL.revokeObjectURL(sourceVideoUrl);
@@ -105,6 +116,7 @@ recordBtn.addEventListener("click", async () => {
         const arrBuf = await blob.arrayBuffer();
         rawVoiceBuffer = await audioCtx.decodeAudioData(arrBuf);
         editedVoiceBuffer = rawVoiceBuffer;
+        finalWavBlob = null;
 
         sourceVideoPreview.classList.add("hidden");
         if (sourceVideoUrl) {
@@ -142,11 +154,29 @@ document.getElementById("applyPitchBtn").addEventListener("click", async () => {
       Number(toneSlider.value),
       Number(speedSlider.value)
     );
+    finalWavBlob = null;
     const wav = engine.toWavBlob(editedVoiceBuffer);
     setAudioUrl(voicePlayer, voicePlayerUrl, wav, (u) => (voicePlayerUrl = u));
-    statusText.textContent = "Vocal edit applied. Now generate and attach JS SignalCraft music.";
+    statusText.textContent = "Vocal edit applied. Download edited voice or attach JS SignalCraft music below.";
   } catch (err) {
     statusText.textContent = "Could not edit vocal audio. Try again.";
+  }
+});
+
+downloadVoiceBtn.addEventListener("click", async () => {
+  try {
+    const voiceToExport = editedVoiceBuffer || rawVoiceBuffer;
+    if (!voiceToExport) {
+      statusText.textContent = "Record or upload an audio / video file first to download voice.";
+      return;
+    }
+    await ensureAudioContextReady();
+    statusText.textContent = "Preparing edited voice WAV...";
+    const voiceWav = engine.toWavBlob(voiceToExport);
+    triggerBlobDownload(voiceWav, "js-signalcraft-edited-voice.wav");
+    statusText.textContent = "Downloading js-signalcraft-edited-voice.wav...";
+  } catch (err) {
+    statusText.textContent = "Could not prepare edited voice WAV.";
   }
 });
 
@@ -159,6 +189,7 @@ document.getElementById("genMusicBtn").addEventListener("click", async () => {
 
     statusText.textContent = `Generating ${dur}s ${mood} music...`;
     companyMusicBuffer = await engine.createCompanyMusic(lyrics, mood, dur);
+    finalWavBlob = null;
     const wav = engine.toWavBlob(companyMusicBuffer);
     setAudioUrl(musicPlayer, musicPlayerUrl, wav, (u) => (musicPlayerUrl = u));
     statusText.textContent = "Music ready. Play preview or click Attach Music.";
@@ -186,21 +217,41 @@ document.getElementById("attachMusicBtn").addEventListener("click", async () => 
     );
     finalWavBlob = engine.toWavBlob(mixedBuf);
     setAudioUrl(finalPlayer, finalPlayerUrl, finalWavBlob, (u) => (finalPlayerUrl = u));
-    downloadBtn.disabled = false;
-    statusText.textContent = "Final WAV ready. Listen in player or click Download WAV.";
+    statusText.textContent = "Final song WAV ready. Listen in player or click Download Final Song WAV below.";
   } catch (err) {
     statusText.textContent = "Mixing failed. Please try again.";
   }
 });
 
-downloadBtn.addEventListener("click", () => {
-  if (!finalWavBlob) return;
-  const url = URL.createObjectURL(finalWavBlob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "js-signalcraft-song.wav";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+downloadBtn.addEventListener("click", async () => {
+  try {
+    if (finalWavBlob) {
+      triggerBlobDownload(finalWavBlob, "js-signalcraft-final-song.wav");
+      statusText.textContent = "Downloading js-signalcraft-final-song.wav...";
+      return;
+    }
+
+    const voiceToUse = editedVoiceBuffer || rawVoiceBuffer;
+    if (voiceToUse || companyMusicBuffer) {
+      await ensureAudioContextReady();
+      statusText.textContent = "Preparing final WAV file for download...";
+      const mixedBuf = await engine.attachCompanyMusic(
+        voiceToUse,
+        companyMusicBuffer,
+        Number(voiceVolSlider.value),
+        Number(musicVolSlider.value)
+      );
+      finalWavBlob = engine.toWavBlob(mixedBuf);
+      setAudioUrl(finalPlayer, finalPlayerUrl, finalWavBlob, (u) => (finalPlayerUrl = u));
+      triggerBlobDownload(finalWavBlob, "js-signalcraft-final-song.wav");
+      statusText.textContent = "Downloading js-signalcraft-final-song.wav...";
+      return;
+    }
+
+    statusText.textContent = "Record/upload audio or generate music first before downloading WAV.";
+  } catch (err) {
+    statusText.textContent = "Could not prepare final WAV file for download.";
+  }
 });
 
 const legalModal = document.getElementById("legalModal");
