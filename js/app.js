@@ -1,207 +1,188 @@
-const shifter = new VoiceShifterEngine();
+const engine = new SignalCraftAudioEngine();
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
-const tracks = {
-  a: { buffer: null, url: null, recorder: null, chunks: [] },
-  b: { buffer: null, url: null, recorder: null, chunks: [] }
-};
+let mediaRecorder = null;
+let recChunks = [];
+let rawVoiceBuffer = null;
+let editedVoiceBuffer = null;
+let companyMusicBuffer = null;
+let finalWavBlob = null;
 
-let editedWavBlob = null;
+let voicePlayerUrl = null;
+let musicPlayerUrl = null;
+let finalPlayerUrl = null;
 
 const pitchSlider = document.getElementById("pitchSlider");
-const brightSlider = document.getElementById("brightSlider");
-const tempoSlider = document.getElementById("tempoSlider");
-const compareStatus = document.getElementById("compareStatus");
-const playerA = document.getElementById("playerA");
-const playerB = document.getElementById("playerB");
+const toneSlider = document.getElementById("toneSlider");
+const speedSlider = document.getElementById("speedSlider");
+const musicDurSlider = document.getElementById("musicDurSlider");
+const voiceVolSlider = document.getElementById("voiceVolSlider");
+const musicVolSlider = document.getElementById("musicVolSlider");
+
+const voicePlayer = document.getElementById("voicePlayer");
+const musicPlayer = document.getElementById("musicPlayer");
+const finalPlayer = document.getElementById("finalPlayer");
 const downloadBtn = document.getElementById("downloadBtn");
+const statusText = document.getElementById("statusText");
 
 function updateLabels() {
-  document.getElementById("pitchVal").textContent = `+${pitchSlider.value} semitones`;
-  document.getElementById("brightVal").textContent = `+${brightSlider.value} dB`;
-  document.getElementById("tempoVal").textContent = `${Number(tempoSlider.value).toFixed(2)}x`;
+  const p = Number(pitchSlider.value);
+  const t = Number(toneSlider.value);
+  document.getElementById("pitchVal").textContent = `${p >= 0 ? "+" : ""}${p} semitones`;
+  document.getElementById("toneVal").textContent = `${t >= 0 ? "+" : ""}${t} dB`;
+  document.getElementById("speedVal").textContent = `${Number(speedSlider.value).toFixed(2)}x`;
+  document.getElementById("musicDurVal").textContent = `${musicDurSlider.value}s`;
+  document.getElementById("voiceVolVal").textContent = `${Math.round(Number(voiceVolSlider.value) * 100)}%`;
+  document.getElementById("musicVolVal").textContent = `${Math.round(Number(musicVolSlider.value) * 100)}%`;
 }
 
-pitchSlider.addEventListener("input", updateLabels);
-brightSlider.addEventListener("input", updateLabels);
-tempoSlider.addEventListener("input", updateLabels);
-
-function setAudioPlayer(key, blobOrFile) {
-  if (tracks[key].url) URL.revokeObjectURL(tracks[key].url);
-  const url = URL.createObjectURL(blobOrFile);
-  tracks[key].url = url;
-  if (key === "a") {
-    playerA.src = url;
-    playerA.classList.remove("hidden");
-  } else {
-    playerB.src = url;
-    playerB.classList.remove("hidden");
-  }
-}
-
-// ফাইল আপলোড (A বা B)
-document.querySelectorAll(".file-input").forEach((input) => {
-  input.addEventListener("change", async (e) => {
-    const key = e.target.dataset.track;
-    const file = e.target.files[0];
-    if (!file) return;
-    const arrBuf = await file.arrayBuffer();
-    tracks[key].buffer = await audioCtx.decodeAudioData(arrBuf);
-    setAudioPlayer(key, file);
-    if (key === "b") editedWavBlob = null;
-    compareStatus.textContent = `Track ${key.toUpperCase()} অডিও লোড হয়েছে (${file.name})।`;
-  });
+[pitchSlider, toneSlider, speedSlider, musicDurSlider, voiceVolSlider, musicVolSlider].forEach((el) => {
+  el.addEventListener("input", updateLabels);
 });
 
-// রেকর্ড বাটন (A বা B)
-document.querySelectorAll(".rec-btn").forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    const key = btn.dataset.track;
-    const t = tracks[key];
+function setAudioUrl(playerEl, prevUrl, blobOrFile, setter) {
+  if (prevUrl) URL.revokeObjectURL(prevUrl);
+  const nextUrl = URL.createObjectURL(blobOrFile);
+  setter(nextUrl);
+  playerEl.src = nextUrl;
+  playerEl.classList.remove("hidden");
+}
 
-    if (!t.recorder || t.recorder.state === "inactive") {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        t.chunks = [];
-        t.recorder = new MediaRecorder(stream);
-        t.recorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0) t.chunks.push(ev.data);
-        };
-        t.recorder.onstop = async () => {
-          const blob = new Blob(t.chunks, { type: "audio/webm" });
-          const arrBuf = await blob.arrayBuffer();
-          t.buffer = await audioCtx.decodeAudioData(arrBuf);
-          setAudioPlayer(key, blob);
-          if (key === "b") editedWavBlob = null;
-          stream.getTracks().forEach((tr) => tr.stop());
-          compareStatus.textContent = `Track ${key.toUpperCase()} রেকর্ড সম্পন্ন। এবার পাশে রেখে মিলিয়ে দেখুন।`;
-        };
-        t.recorder.start();
-        btn.textContent = "রেকর্ড বন্ধ করুন";
-        compareStatus.textContent = `Track ${key.toUpperCase()} রেকর্ড চলছে...`;
-      } catch {
-        compareStatus.textContent = "মাইক্রোফোন অনুমতি পাওয়া যায়নি।";
-      }
-    } else {
-      t.recorder.stop();
-      btn.textContent = "রেকর্ড করুন";
+// রেকর্ড করা ফাইল আপলোড
+document.getElementById("uploadInput").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const arrBuf = await file.arrayBuffer();
+  rawVoiceBuffer = await audioCtx.decodeAudioData(arrBuf);
+  editedVoiceBuffer = rawVoiceBuffer;
+  setAudioUrl(voicePlayer, voicePlayerUrl, file, (u) => (voicePlayerUrl = u));
+  statusText.textContent = `ফাইল লোড হয়েছে: ${file.name}`;
+});
+
+// সরাসরি রেকর্ড
+const recordBtn = document.getElementById("recordBtn");
+recordBtn.addEventListener("click", async () => {
+  if (!mediaRecorder || mediaRecorder.state === "inactive") {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recChunks = [];
+      mediaRecorder = new MediaRecorder(stream);
+      mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recChunks.push(ev.data);
+      };
+      mediaRecorder.onstop = async () => {
+        const blob = new Blob(recChunks, { type: "audio/webm" });
+        const arrBuf = await blob.arrayBuffer();
+        rawVoiceBuffer = await audioCtx.decodeAudioData(arrBuf);
+        editedVoiceBuffer = rawVoiceBuffer;
+        setAudioUrl(voicePlayer, voicePlayerUrl, blob, (u) => (voicePlayerUrl = u));
+        stream.getTracks().forEach((tr) => tr.stop());
+        statusText.textContent = "রেকর্ড সম্পন্ন হয়েছে। এবার কণ্ঠ চিকন বা মোটা করুন।";
+      };
+      mediaRecorder.start();
+      recordBtn.textContent = "রেকর্ড বন্ধ করুন";
+      statusText.textContent = "রেকর্ড চলছে...";
+    } catch {
+      statusText.textContent = "মাইক্রোফোন অনুমতি পাওয়া যায়নি।";
     }
-  });
+  } else {
+    mediaRecorder.stop();
+    recordBtn.textContent = "রেকর্ড করুন";
+  }
 });
 
-// Track B নিজের মতো করে এডিট করা
-document.getElementById("applyEditBtn").addEventListener("click", async () => {
-  if (!tracks.b.buffer) {
-    compareStatus.textContent = "আগে Track B (আপনার ভয়েস) রেকর্ড করুন বা ফাইল দিন।";
+// কণ্ঠ চিকন বা মোটা করা
+document.getElementById("applyPitchBtn").addEventListener("click", async () => {
+  if (!rawVoiceBuffer) {
+    statusText.textContent = "আগে রেকর্ড করুন বা নিজের রেকর্ড করা ফাইল আপলোড করুন।";
     return;
   }
-  compareStatus.textContent = "আপনার সেটিংস অনুযায়ী Track B আপডেট হচ্ছে...";
-  const outBuf = await shifter.processBuffer(
-    tracks.b.buffer,
+  statusText.textContent = "কণ্ঠ এডিট হচ্ছে...";
+  editedVoiceBuffer = await engine.editVoicePitch(
+    rawVoiceBuffer,
     Number(pitchSlider.value),
-    Number(brightSlider.value),
-    Number(tempoSlider.value)
+    Number(toneSlider.value),
+    Number(speedSlider.value)
   );
-  editedWavBlob = shifter.bufferToWavBlob(outBuf);
-  setAudioPlayer("b", editedWavBlob);
-  downloadBtn.disabled = false;
-  compareStatus.textContent = "Track B এডিট হয়েছে! এবার Track A এর সাথে শুনে মিলিয়ে দেখুন।";
+  const wav = engine.toWavBlob(editedVoiceBuffer);
+  setAudioUrl(voicePlayer, voicePlayerUrl, wav, (u) => (voicePlayerUrl = u));
+  statusText.textContent = "কণ্ঠ এডিট সম্পন্ন! এবার JS SignalCraft মিউজিক যুক্ত করুন।";
 });
 
-// পাশাপাশি A -> B পরপর শুনে মেলানোর বাটন
-document.getElementById("compareABBtn").addEventListener("click", () => {
-  if (!playerA.src || !playerB.src) {
-    compareStatus.textContent = "তুলনা করতে Track A এবং Track B—উভয়তেই অডিও রাখুন।";
+// গানের লাইন থেকে JS SignalCraft মিউজিক তৈরি
+document.getElementById("genMusicBtn").addEventListener("click", async () => {
+  const lyrics = document.getElementById("lyricsBox").value;
+  const style = document.getElementById("musicStyle").value;
+  const dur = Number(musicDurSlider.value);
+
+  statusText.textContent = "JS SignalCraft মিউজিক তৈরি হচ্ছে...";
+  companyMusicBuffer = await engine.createCompanyMusic(lyrics, style, dur);
+  const wav = engine.toWavBlob(companyMusicBuffer);
+  setAudioUrl(musicPlayer, musicPlayerUrl, wav, (u) => (musicPlayerUrl = u));
+  statusText.textContent = "মিউজিক তৈরি হয়েছে। এবার কণ্ঠের সাথে যুক্ত করুন।";
+});
+
+// এডিট করা কণ্ঠ + JS SignalCraft মিউজিক একসাথে যুক্ত করা
+document.getElementById("attachMusicBtn").addEventListener("click", async () => {
+  const voiceToUse = editedVoiceBuffer || rawVoiceBuffer;
+  if (!voiceToUse && !companyMusicBuffer) {
+    statusText.textContent = "আগে কণ্ঠ রেকর্ড/আপলোড করুন বা মিউজিক তৈরি করুন।";
     return;
   }
-  compareStatus.textContent = "প্রথমে Track A বাজছে...";
-  playerB.pause();
-  playerA.currentTime = 0;
-  playerA.play();
-
-  playerA.onended = () => {
-    compareStatus.textContent = "এবার Track B বাজছে—মিলছে কি না খেয়াল করুন!";
-    playerB.currentTime = 0;
-    playerB.play();
-    playerA.onended = null;
-  };
+  statusText.textContent = "কণ্ঠ ও JS SignalCraft মিউজিক একসাথে যুক্ত হচ্ছে...";
+  const mixedBuf = await engine.attachCompanyMusic(
+    voiceToUse,
+    companyMusicBuffer,
+    Number(voiceVolSlider.value),
+    Number(musicVolSlider.value)
+  );
+  finalWavBlob = engine.toWavBlob(mixedBuf);
+  setAudioUrl(finalPlayer, finalPlayerUrl, finalWavBlob, (u) => (finalPlayerUrl = u));
+  downloadBtn.disabled = false;
+  statusText.textContent = "তৈরি হয়ে গেছে! শুনে দেখুন বা WAV ডাউনলোড করুন।";
 });
 
-// এডিট করা Track B ডাউনলোড
+// WAV ডাউনলোড
 downloadBtn.addEventListener("click", () => {
-  if (!editedWavBlob) return;
-  const url = URL.createObjectURL(editedWavBlob);
+  if (!finalWavBlob) return;
+  const url = URL.createObjectURL(finalWavBlob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "js-signalcraft-slimvox-track-b.wav";
+  a.download = "js-signalcraft-song.wav";
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-// ৩-অ্যাড টিপস ও Legal মডাল
-let adsWatched = Number(localStorage.getItem("js_signalcraft_slimvox_ads") || 0);
-const guideModal = document.getElementById("guideModal");
-const watchAdBtn = document.getElementById("watchAdBtn");
-const adScreen = document.getElementById("adScreen");
-
-function refreshAdGate() {
-  document.getElementById("adCount").textContent = adsWatched;
-  if (adsWatched >= 3) {
-    document.getElementById("adGateBox").classList.add("hidden");
-    document.getElementById("unlockedTips").classList.remove("hidden");
-  } else {
-    watchAdBtn.textContent = `অ্যাড দেখুন (${adsWatched + 1}/3)`;
-  }
-}
-
-document.getElementById("openGuideBtn").addEventListener("click", () => {
-  refreshAdGate();
-  guideModal.classList.remove("hidden");
-});
-document.getElementById("closeGuideBtn").addEventListener("click", () => {
-  guideModal.classList.add("hidden");
-});
-
-watchAdBtn.addEventListener("click", () => {
-  watchAdBtn.disabled = true;
-  adScreen.classList.remove("hidden");
-  let sec = 5;
-  document.getElementById("adTimer").textContent = `${sec}s`;
-  const timer = setInterval(() => {
-    sec--;
-    document.getElementById("adTimer").textContent = `${sec}s`;
-    if (sec <= 0) {
-      clearInterval(timer);
-      adsWatched++;
-      localStorage.setItem("js_signalcraft_slimvox_ads", adsWatched);
-      adScreen.classList.add("hidden");
-      watchAdBtn.disabled = false;
-      refreshAdGate();
-    }
-  }, 1000);
-});
-
+// English Privacy Policy & Terms Modal
 const legalModal = document.getElementById("legalModal");
 const legalTitle = document.getElementById("legalTitle");
 const legalBody = document.getElementById("legalBody");
 
 function openLegal(type) {
+  const company = SiteConfig?.brandName || "JS SignalCraft";
+  const owner = SiteConfig?.ownerName || "Zakir";
+  const yr = SiteConfig?.year || 2026;
+
   if (type === "privacy") {
-    legalTitle.textContent = "Privacy Policy — JS SignalCraft";
+    legalTitle.textContent = "Privacy Policy";
     legalBody.innerHTML = `
-      <p><strong>JS SignalCraft</strong> ব্যবহারকারীর ভয়েস ও গোপনীয়তাকে সম্মান করে।</p>
+      <p><strong>Effective Date:</strong> December ${yr} | <strong>Company:</strong> ${company} | <strong>Owner:</strong> ${owner}</p>
+      <p><strong>${company}</strong> respects your privacy. All voice recording, file uploads, pitch/tone editing, lyric-based music generation, and audio mixing run locally in your browser.</p>
       <ul>
-        <li>Track A ও Track B-এর অডিও ব্রাউজারেই প্রসেস হয়; কোনো ভয়েস ডেটা আমাদের সার্ভারে সেভ করা হয় না।</li>
-        <li>বিজ্ঞাপন পার্টনারদের নীতিমালা অনুযায়ী কুকি বা অ্যাড ডেটা ব্যবহৃত হতে পারে।</li>
+        <li><strong>Local Audio Processing:</strong> Your recorded or uploaded audio files stay in your browser and are not uploaded or stored on our servers.</li>
+        <li><strong>Microphone Access:</strong> Microphone access is requested only when you click the record button.</li>
+        <li><strong>Ads & Cookies:</strong> Any future ad or analytics services may use cookies under their own privacy policies.</li>
       </ul>
     `;
   } else {
-    legalTitle.textContent = "Terms & Conditions — JS SignalCraft";
+    legalTitle.textContent = "Terms and Conditions";
     legalBody.innerHTML = `
-      <p><strong>JS SignalCraft</strong>-এর এই টুলটি শিক্ষামূলক ও সৃজনশীল অডিও পরীক্ষার জন্য তৈরি।</p>
+      <p><strong>Effective Date:</strong> December ${yr} | <strong>Company:</strong> ${company} | <strong>Owner:</strong> ${owner}</p>
+      <p>By using this tool from <strong>${company}</strong> (owned by <strong>${owner}</strong>), you agree to the following terms:</p>
       <ul>
-        <li>তৈরি করা অডিওর বৈধ ও নৈতিক ব্যবহারের সম্পূর্ণ দায়িত্ব ব্যবহারকারীর।</li>
-        <li>কারও অনুমতি ছাড়া বিভ্রান্তি বা ক্ষতিকর উদ্দেশ্যে ভয়েস ব্যবহার করা নিষিদ্ধ।</li>
+        <li><strong>Permitted Use:</strong> This studio is provided for personal, creative, and musical experimentation.</li>
+        <li><strong>User Responsibility:</strong> You are responsible for the lawful and ethical use of any lyrics, audio files, or exported WAV files.</li>
+        <li><strong>No Harmful Misuse:</strong> Impersonation, fraud, harassment, or unlawful use of modified audio is strictly prohibited.</li>
       </ul>
     `;
   }
@@ -209,11 +190,19 @@ function openLegal(type) {
 }
 
 document.getElementById("privacyLink").addEventListener("click", (e) => {
-  if (!SiteConfig?.privacyUrl) { e.preventDefault(); openLegal("privacy"); }
+  if (!SiteConfig?.privacyUrl) {
+    e.preventDefault();
+    openLegal("privacy");
+  }
 });
+
 document.getElementById("termsLink").addEventListener("click", (e) => {
-  if (!SiteConfig?.termsUrl) { e.preventDefault(); openLegal("terms"); }
+  if (!SiteConfig?.termsUrl) {
+    e.preventDefault();
+    openLegal("terms");
+  }
 });
+
 document.getElementById("closeLegalBtn").addEventListener("click", () => {
   legalModal.classList.add("hidden");
 });
